@@ -209,7 +209,6 @@ pub struct DatabaseSet {
     pub mysql: bool,
     pub sqlite: bool,
     pub redis: bool,
-    #[allow(dead_code)]
     pub mongodb: bool,
 }
 
@@ -239,7 +238,32 @@ impl DatabaseSet {
         if self.redis {
             packages.push("redis-tools");
         }
+        if self.mongodb {
+            // Needed to add MongoDB's apt signing key (see `root_install`).
+            packages.extend(["ca-certificates", "gnupg"]);
+        }
         packages
+    }
+
+    /// Root-level Dockerfile step for databases whose clients aren't in
+    /// Ubuntu's own repositories. MongoDB ships mongosh and the database
+    /// tools (mongodump, mongoimport, ...) from its own apt repository.
+    pub fn root_install(&self) -> Option<&'static str> {
+        if !self.mongodb {
+            return None;
+        }
+        Some(
+            r#"
+# MongoDB shell + database tools (from MongoDB's apt repository)
+RUN curl -fsSL https://pgp.mongodb.com/server-8.0.asc \
+        | gpg --dearmor -o /usr/share/keyrings/mongodb-server-8.0.gpg \
+    && echo "deb [ arch=amd64,arm64 signed-by=/usr/share/keyrings/mongodb-server-8.0.gpg ] https://repo.mongodb.org/apt/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME")/mongodb-org/8.0 multiverse" \
+        > /etc/apt/sources.list.d/mongodb-org-8.0.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends mongodb-mongosh mongodb-database-tools \
+    && rm -rf /var/lib/apt/lists/*
+"#,
+        )
     }
 }
 

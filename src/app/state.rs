@@ -36,7 +36,7 @@ impl App {
                 SelectItem::new("MySQL / MariaDB", "mysql client"),
                 SelectItem::new("SQLite", "embedded SQL"),
                 SelectItem::new("Redis", "in-memory store"),
-                SelectItem::new("MongoDB", "document database"),
+                SelectItem::new("MongoDB", "mongosh + database tools"),
             ]),
             ai_tools: SelectList::new(vec![
                 SelectItem::new("Claude Code", "Anthropic claude CLI").on(),

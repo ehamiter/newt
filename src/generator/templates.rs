@@ -132,6 +132,8 @@ pub fn dockerfile(config: &Config) -> String {
         _ => "ubuntu-22.04",
     };
 
+    let db_install = config.databases.root_install().unwrap_or("");
+
     let nim_install = if config.languages.nim {
         r#"
 # Nim (arch-aware binary install, works on amd64 and arm64)
@@ -155,7 +157,7 @@ USER root
 RUN apt-get update && apt-get install -y --no-install-recommends \
 {} \
     && rm -rf /var/lib/apt/lists/*{}
-{}
+{}{}
 RUN git config --system --add safe.directory /workspace
 
 COPY install-ai-tools.sh /usr/local/bin/
@@ -172,7 +174,7 @@ RUN echo "source /usr/local/bin/devcontainer-bashrc.sh" >> /home/vscode/.bashrc
 USER vscode{}
 "#
         ,
-        ubuntu_img, apt_list, fd_symlink, nim_install, user_section
+        ubuntu_img, apt_list, fd_symlink, db_install, nim_install, user_section
     )
 }
 

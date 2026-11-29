@@ -302,4 +302,16 @@ mod tests {
             assert!(fw.contains(host), "missing {host}");
         }
     }
+
+    #[test]
+    fn test_mongodb_installs_mongosh() {
+        let config = config_with(|c| c.databases.mongodb = true);
+        let dockerfile = templates::dockerfile(&config);
+        assert!(dockerfile.contains("repo.mongodb.org/apt/ubuntu"));
+        assert!(dockerfile.contains("mongodb-mongosh mongodb-database-tools"));
+        assert!(dockerfile.contains("    gnupg"));
+        // The repo step must come after the base apt install that provides gpg.
+        assert!(dockerfile.find("    gnupg").unwrap() < dockerfile.find("gpg --dearmor").unwrap());
+        assert!(!templates::dockerfile(&test_config()).contains("mongodb"));
+    }
 }
