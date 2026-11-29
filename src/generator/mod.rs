@@ -3,6 +3,7 @@
 pub mod config;
 pub mod templates;
 
+use crate::app::GitignoreMode;
 use config::Config;
 use std::fs;
 use std::path::Path;
@@ -22,12 +23,32 @@ pub fn generate(path: &Path, answers: &crate::app::Answers) -> Result<(), Box<dy
     )?;
     fs::write(dc.join("init-firewall.sh"), templates::init_firewall(&config))?;
     fs::write(dc.join("bashrc.sh"), templates::bashrc(&config))?;
-    fs::write(path.join(".gitignore"), templates::gitignore(&config))?;
+    write_gitignore(path, answers.gitignore_mode, &config)?;
 
     make_executable(&dc.join("install-ai-tools.sh"))?;
     make_executable(&dc.join("init-firewall.sh"))?;
 
     Ok(())
+}
+
+/// Write, append to, or leave `.gitignore` according to `mode`.
+fn write_gitignore(path: &Path, mode: GitignoreMode, config: &Config) -> std::io::Result<()> {
+    let gi = path.join(".gitignore");
+    match mode {
+        GitignoreMode::Create | GitignoreMode::Overwrite => fs::write(&gi, templates::gitignore(config)),
+        GitignoreMode::Append => {
+            let existing = match fs::read_to_string(&gi) {
+                Ok(s) => s,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+                Err(e) => return Err(e),
+            };
+            match templates::gitignore_append(config, &existing) {
+                Some(addition) => fs::write(&gi, existing + &addition),
+                None => Ok(()),
+            }
+        }
+        GitignoreMode::Skip => Ok(()),
+    }
 }
 
 #[cfg(unix)]
@@ -48,6 +69,39 @@ fn make_executable(_path: &Path) -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::config::{AiToolSet, Config, DatabaseSet, ExtraToolSet, GitignoreSet, LanguageSet};
     use super::templates;
+    use crate::app::{Answers, GitignoreMode};
+    use std::fs;
+    use std::path::PathBuf;
+
+    /// Fresh, empty temp dir unique to this test.
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("newt-test-{}-{}", std::process::id(), name));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn answers(mode: GitignoreMode) -> Answers {
+        Answers {
+            project_name: "test-project".into(),
+            languages: vec!["Rust"],
+            gitignore: vec![".env", "*.log"],
+            gitignore_mode: mode,
+            ..Default::default()
+        }
+    }
+
+    fn generate_with(name: &str, existing: Option<&str>, mode: GitignoreMode) -> String {
+        let dir = temp_dir(name);
+        if let Some(text) = existing {
+            fs::write(dir.join(".gitignore"), text).unwrap();
+        }
+        super::generate(&dir, &answers(mode)).unwrap();
+        assert!(dir.join(".devcontainer/Dockerfile").exists());
+        let out = fs::read_to_string(dir.join(".gitignore")).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        out
+    }
 
     fn test_config() -> Config {
         Config {
@@ -111,5 +165,52 @@ mod tests {
         let config = test_config();
         let gitignore = templates::gitignore(&config);
         assert!(gitignore.contains("target/"));
+    }
+
+    #[test]
+    fn test_generate_create_writes_gitignore() {
+        let out = generate_with("create", None, GitignoreMode::Create);
+        assert!(out.contains("target/"));
+        assert!(out.contains(".env"));
+    }
+
+    #[test]
+    fn test_generate_overwrite_replaces_gitignore() {
+        let out = generate_with("overwrite", Some("custom-thing/\n"), GitignoreMode::Overwrite);
+        assert!(!out.contains("custom-thing/"));
+        assert!(out.contains("target/"));
+    }
+
+    #[test]
+    fn test_generate_append_adds_only_missing() {
+        let existing = "# mine\ncustom-thing/\n.env\n";
+        let out = generate_with("append", Some(existing), GitignoreMode::Append);
+        assert!(out.starts_with(existing));
+        let added = &out[existing.len()..];
+        assert!(added.starts_with("\n# Added by newt\n"));
+        assert!(added.contains("target/"));
+        assert!(added.contains("*.log"));
+        assert!(!added.contains(".env\n"), "already-present entry duplicated: {added:?}");
+    }
+
+    #[test]
+    fn test_generate_append_handles_missing_trailing_newline() {
+        let out = generate_with("append-nonl", Some("custom-thing/"), GitignoreMode::Append);
+        assert!(out.starts_with("custom-thing/\n\n# Added by newt\n"));
+    }
+
+    #[test]
+    fn test_generate_append_noop_when_all_present() {
+        let config = super::Config::from(answers(GitignoreMode::Append));
+        let full = templates::gitignore(&config);
+        let out = generate_with("append-noop", Some(&full), GitignoreMode::Append);
+        assert_eq!(out, full);
+    }
+
+    #[test]
+    fn test_generate_skip_leaves_gitignore_untouched() {
+        let existing = "custom-thing/";
+        let out = generate_with("skip", Some(existing), GitignoreMode::Skip);
+        assert_eq!(out, existing);
     }
 }

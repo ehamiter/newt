@@ -88,8 +88,9 @@ newt <project-name> [-o <output-dir>]
 ```
 
 - Project name is validated: no spaces, no dots, no special characters.
-- If `.devcontainer/` already exists in the output path, the user is prompted to confirm overwrite before the wizard opens.
-- On wizard cancellation (Esc or `q`), no files are written and the directory is not created.
+- If `.devcontainer/` already exists in the output path, the user is prompted to confirm overwrite before the wizard opens. The old directory is only removed after the wizard completes.
+- If `.gitignore` already exists, the user picks a `GitignoreMode` before the wizard opens: **Append** (default — adds only missing entries under a `# Added by newt` header), **Overwrite**, **Skip** (file untouched; the Gitignore wizard step is hidden), or quit. The mode travels on `Answers.gitignore_mode` and is applied in `generator::write_gitignore()`.
+- On wizard cancellation (Esc or `q`), no files are written or removed and the directory is not created.
 
 ## Dependencies
 

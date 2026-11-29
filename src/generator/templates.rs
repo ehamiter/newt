@@ -366,3 +366,38 @@ pub fn gitignore(config: &Config) -> String {
     let entries = config.gitignore.entries(&config.languages);
     entries.join("\n") + "\n"
 }
+
+/// Compute the text to append to an existing `.gitignore`.
+///
+/// Returns `None` when every generated entry is already present. Existing
+/// entries are compared as trimmed lines, ignoring blanks and comments.
+pub fn gitignore_append(config: &Config, existing: &str) -> Option<String> {
+    let present: std::collections::HashSet<&str> = existing
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect();
+
+    let missing: Vec<String> = config
+        .gitignore
+        .entries(&config.languages)
+        .into_iter()
+        .filter(|e| !present.contains(e.as_str()))
+        .collect();
+
+    if missing.is_empty() {
+        return None;
+    }
+
+    let mut out = String::new();
+    if !existing.is_empty() {
+        if !existing.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push('\n');
+    }
+    out.push_str("# Added by newt\n");
+    out.push_str(&missing.join("\n"));
+    out.push('\n');
+    Some(out)
+}
