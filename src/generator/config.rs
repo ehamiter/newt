@@ -37,7 +37,7 @@ pub struct LanguageSet {
     pub java_jvm: bool,
     pub swift: bool,
     pub nim: bool,
-    /// Ubuntu version for devcontainer (default: 24.04)
+    /// Ubuntu version for devcontainer (default: 22.04)
     pub ubuntu_version: Option<String>,
 }
 
@@ -66,6 +66,16 @@ impl LanguageSet {
         let mut packages = Vec::new();
         if self.java_jvm {
             packages.extend(["default-jdk", "maven"]);
+        }
+        if self.ruby {
+            // ruby-build compiles Ruby from source and needs these headers.
+            packages.extend([
+                "libffi-dev",
+                "libreadline-dev",
+                "libssl-dev",
+                "libyaml-dev",
+                "zlib1g-dev",
+            ]);
         }
         if self.swift {
             packages.extend([
@@ -109,9 +119,10 @@ impl LanguageSet {
         }
 
         if self.go {
-            // Use latest stable Go version
+            // Latest stable Go. The VERSION endpoint returns a second "time ..."
+            // line, so keep only the first. Run from /tmp: vscode can't write to /.
             installs.push(UserInstall {
-                cmd: "GO_VERSION=$(curl -s https://go.dev/VERSION?m=text) \\\n    && curl -LO \"https://go.dev/dl/${GO_VERSION}.linux-amd64.tar.gz\" \\\n    && sudo tar -C /usr/local -xzf ${GO_VERSION}.linux-amd64.tar.gz \\\n    && rm ${GO_VERSION}.linux-amd64.tar.gz"
+                cmd: "cd /tmp \\\n    && GO_VERSION=$(curl -fsSL \"https://go.dev/VERSION?m=text\" | head -n1) \\\n    && GO_ARCH=$(dpkg --print-architecture) \\\n    && curl -fsSLO \"https://go.dev/dl/${GO_VERSION}.linux-${GO_ARCH}.tar.gz\" \\\n    && sudo tar -C /usr/local -xzf \"${GO_VERSION}.linux-${GO_ARCH}.tar.gz\" \\\n    && rm \"${GO_VERSION}.linux-${GO_ARCH}.tar.gz\""
                     .into(),
                 comment: "Go toolchain".into(),
             });
@@ -119,7 +130,7 @@ impl LanguageSet {
 
         if self.ruby {
             installs.push(UserInstall {
-                cmd: "curl -fsSL https://rbenv.org/install.sh | bash \\\n    && rbenv install 3.3.0 \\\n    && rbenv global 3.3.0"
+                cmd: "curl -fsSL https://rbenv.org/install.sh | bash \\\n    && export PATH=\"$HOME/.rbenv/bin:$PATH\" \\\n    && rbenv install 3.3.0 \\\n    && rbenv global 3.3.0"
                     .into(),
                 comment: "Ruby via rbenv".into(),
             });
@@ -153,6 +164,15 @@ impl LanguageSet {
         }
         if self.node_bun {
             domains.extend(["registry.npmjs.org", "bun.sh"]);
+        }
+        if self.go {
+            domains.extend(["proxy.golang.org", "sum.golang.org"]);
+        }
+        if self.ruby {
+            domains.extend(["rubygems.org", "index.rubygems.org"]);
+        }
+        if self.java_jvm {
+            domains.extend(["repo.maven.apache.org", "repo1.maven.org"]);
         }
         if self.swift {
             domains.extend([
@@ -259,7 +279,7 @@ impl AiToolSet {
         if self.claude_code {
             installs.push(AiInstall {
                 name: "claude",
-                check: "claude",
+                check: "command -v claude",
                 cmd: "curl -fsSL https://claude.ai/install.sh | bash",
             });
         }
@@ -267,7 +287,7 @@ impl AiToolSet {
         if self.copilot {
             installs.push(AiInstall {
                 name: "copilot",
-                check: "gh copilot",
+                check: "gh extension list | grep -q gh-copilot",
                 cmd: "gh extension install github/gh-copilot",
             });
         }
@@ -275,7 +295,7 @@ impl AiToolSet {
         if self.opencode {
             installs.push(AiInstall {
                 name: "opencode",
-                check: "opencode",
+                check: "command -v opencode",
                 cmd: "curl -fsSL https://opencode.ai/install | bash",
             });
         }
@@ -283,7 +303,7 @@ impl AiToolSet {
         if self.pi {
             installs.push(AiInstall {
                 name: "pi",
-                check: "pi",
+                check: "command -v pi",
                 cmd: "npm install -g @mariozechner/pi-coding-agent",
             });
         }
@@ -324,6 +344,7 @@ impl AiToolSet {
 #[derive(Debug, Clone)]
 pub struct AiInstall {
     pub name: &'static str,
+    /// Shell command that succeeds when the tool is already installed.
     pub check: &'static str,
     pub cmd: &'static str,
 }
@@ -385,6 +406,11 @@ impl ExtraToolSet {
         self.fd_find
     }
 
+    /// Check if bat symlink is needed (Ubuntu ships it as `batcat`).
+    pub fn needs_bat_symlink(&self) -> bool {
+        self.bat
+    }
+
     /// Get user-level installs (non-apt tools).
     pub fn user_installs(&self) -> Vec<UserInstall> {
         let mut installs = Vec::new();
@@ -398,9 +424,10 @@ impl ExtraToolSet {
         }
 
         if self.watchexec {
-            // Use cargo-binstall for reliable binary installation
+            // cargo-binstall fetches a prebuilt binary. Call it directly rather
+            // than via `cargo binstall` so this works without Rust selected.
             installs.push(UserInstall {
-                cmd: "curl -L https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash \\\n    && cargo binstall watchexec-cli -y"
+                cmd: "curl -L --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash \\\n    && $HOME/.cargo/bin/cargo-binstall -y --disable-strategies compile --install-path /home/vscode/.local/bin watchexec-cli"
                     .into(),
                 comment: "watchexec file watcher".into(),
             });

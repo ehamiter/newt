@@ -224,4 +224,82 @@ mod tests {
         assert!(!added.contains(".env\n"), "redundant .env appended: {added:?}");
         assert!(added.contains("*.log"));
     }
+
+    fn config_with(f: impl FnOnce(&mut Config)) -> Config {
+        let mut config = test_config();
+        f(&mut config);
+        config
+    }
+
+    #[test]
+    fn test_devcontainer_json_escapes_project_name() {
+        let config = config_with(|c| c.project_name = r#"we"ird\name"#.into());
+        let json = templates::devcontainer_json(&config);
+        assert!(json.contains(r#""name": "we\"ird\\name""#), "{json}");
+    }
+
+    #[test]
+    fn test_bat_gets_symlink() {
+        let config = config_with(|c| c.extra_tools.bat = true);
+        assert!(templates::dockerfile(&config).contains("ln -s $(which batcat) /usr/local/bin/bat"));
+    }
+
+    #[test]
+    fn test_watchexec_does_not_need_cargo() {
+        let config = config_with(|c| {
+            c.languages.rust = false;
+            c.extra_tools.watchexec = true;
+        });
+        let dockerfile = templates::dockerfile(&config);
+        assert!(dockerfile.contains("watchexec-cli"));
+        assert!(!dockerfile.contains("cargo binstall"), "needs cargo: {dockerfile}");
+    }
+
+    #[test]
+    fn test_go_install_uses_first_version_line_and_arch() {
+        let config = config_with(|c| c.languages.go = true);
+        let dockerfile = templates::dockerfile(&config);
+        assert!(dockerfile.contains("| head -n1"));
+        assert!(dockerfile.contains("dpkg --print-architecture"));
+        assert!(!dockerfile.contains("linux-amd64"));
+    }
+
+    #[test]
+    fn test_ruby_puts_rbenv_on_path() {
+        let config = config_with(|c| c.languages.ruby = true);
+        let dockerfile = templates::dockerfile(&config);
+        assert!(dockerfile.contains(r#"export PATH="$HOME/.rbenv/bin:$PATH""#));
+        assert!(dockerfile.contains("libyaml-dev"));
+        assert!(templates::bashrc(&config).contains(r#"export PATH="$HOME/.rbenv/bin:$PATH""#));
+    }
+
+    #[test]
+    fn test_evanflow_only_with_claude_code() {
+        let with = templates::install_ai_tools(&test_config());
+        assert!(with.contains("evanflow"));
+        let without = templates::install_ai_tools(&config_with(|c| c.ai_tools.claude_code = false));
+        assert!(!without.contains("evanflow"));
+        assert!(!without.contains("claude "));
+    }
+
+    #[test]
+    fn test_copilot_check_is_a_real_command() {
+        let config = config_with(|c| c.ai_tools.copilot = true);
+        let script = templates::install_ai_tools(&config);
+        assert!(script.contains("gh extension list | grep -q gh-copilot"));
+        assert!(script.contains(r#"if eval "$check_cmd""#));
+    }
+
+    #[test]
+    fn test_firewall_allows_go_ruby_java_registries() {
+        let config = config_with(|c| {
+            c.languages.go = true;
+            c.languages.ruby = true;
+            c.languages.java_jvm = true;
+        });
+        let fw = templates::init_firewall(&config);
+        for host in ["proxy.golang.org", "sum.golang.org", "rubygems.org", "repo1.maven.org"] {
+            assert!(fw.contains(host), "missing {host}");
+        }
+    }
 }
