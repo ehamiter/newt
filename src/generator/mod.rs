@@ -85,7 +85,7 @@ mod tests {
         Answers {
             project_name: "test-project".into(),
             languages: vec!["Rust"],
-            gitignore: vec![".env", "*.log"],
+            gitignore: vec![".env", "*.log", "target/"],
             gitignore_mode: mode,
             ..Default::default()
         }
@@ -212,5 +212,16 @@ mod tests {
         let existing = "custom-thing/";
         let out = generate_with("skip", Some(existing), GitignoreMode::Skip);
         assert_eq!(out, existing);
+    }
+
+    #[test]
+    fn test_generate_append_treats_slash_variants_as_present() {
+        // `cargo new` writes `/target`; don't append a redundant `target/`.
+        let existing = "/target\n.env/\n";
+        let out = generate_with("append-slash", Some(existing), GitignoreMode::Append);
+        let added = &out[existing.len()..];
+        assert!(!added.contains("target"), "redundant target appended: {added:?}");
+        assert!(!added.contains(".env\n"), "redundant .env appended: {added:?}");
+        assert!(added.contains("*.log"));
     }
 }

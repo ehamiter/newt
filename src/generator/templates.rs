@@ -367,22 +367,31 @@ pub fn gitignore(config: &Config) -> String {
     entries.join("\n") + "\n"
 }
 
+/// Normalize a gitignore pattern for duplicate detection: trim, and ignore a
+/// leading or trailing `/` so `/target`, `target` and `target/` all match.
+fn normalize_gitignore_pattern(line: &str) -> &str {
+    let line = line.trim();
+    let line = line.strip_prefix('/').unwrap_or(line);
+    line.strip_suffix('/').unwrap_or(line)
+}
+
 /// Compute the text to append to an existing `.gitignore`.
 ///
 /// Returns `None` when every generated entry is already present. Existing
-/// entries are compared as trimmed lines, ignoring blanks and comments.
+/// entries are compared after normalization, ignoring blanks and comments.
 pub fn gitignore_append(config: &Config, existing: &str) -> Option<String> {
     let present: std::collections::HashSet<&str> = existing
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(normalize_gitignore_pattern)
         .collect();
 
     let missing: Vec<String> = config
         .gitignore
         .entries(&config.languages)
         .into_iter()
-        .filter(|e| !present.contains(e.as_str()))
+        .filter(|e| !present.contains(normalize_gitignore_pattern(e)))
         .collect();
 
     if missing.is_empty() {
