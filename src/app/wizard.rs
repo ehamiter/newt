@@ -10,18 +10,21 @@ use std::io;
 use std::time::Duration;
 
 use super::state::App;
-use super::types::{Answers, Step};
+use super::types::{Answers, GitignoreMode, Step};
 use crate::ui;
 
 /// Run the interactive wizard and return the collected answers.
-pub fn run_wizard(project_name: &str) -> Result<Option<Answers>, Box<dyn std::error::Error>> {
+pub fn run_wizard(
+    project_name: &str,
+    gitignore_mode: GitignoreMode,
+) -> Result<Option<Answers>, Box<dyn std::error::Error>> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
 
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
-    let mut app = App::new(project_name.to_string());
+    let mut app = App::new(project_name.to_string(), gitignore_mode);
 
     // Enable mouse capture for better terminal experience
     let _ = crossterm::execute!(io::stdout(), crossterm::event::EnableMouseCapture);
@@ -76,7 +79,7 @@ fn event_loop(
                             KeyCode::Enter | KeyCode::Char('y') | KeyCode::Char('Y') => return Ok(true),
                             KeyCode::Esc | KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Char('q') => return Ok(false),
                             KeyCode::Left | KeyCode::Char('b') => {
-                                app.step = app.step.prev().unwrap_or(Step::Summary);
+                                app.step = app.prev_step().unwrap_or(Step::Summary);
                             }
                             _ => {}
                         }
@@ -101,14 +104,14 @@ fn event_loop(
                                 if app.step == Step::Languages {
                                     app.apply_language_gitignore_defaults();
                                 }
-                                if let Some(next) = app.step.next() {
+                                if let Some(next) = app.next_step() {
                                     app.step = next;
                                 } else {
                                     return Ok(true);
                                 }
                             }
                             KeyCode::Esc | KeyCode::Left | KeyCode::Char('b') => {
-                                match app.step.prev() {
+                                match app.prev_step() {
                                     Some(prev) => app.step = prev,
                                     None => return Ok(false),
                                 }

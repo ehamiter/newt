@@ -1,6 +1,6 @@
 //! Application state and initialization.
 
-use super::types::{Answers, SelectItem, SelectList, Step};
+use super::types::{Answers, GitignoreMode, SelectItem, SelectList, Step};
 
 /// Main application state for the wizard.
 pub struct App {
@@ -11,14 +11,16 @@ pub struct App {
     pub ai_tools: SelectList,
     pub extra_tools: SelectList,
     pub gitignore: SelectList,
+    pub gitignore_mode: GitignoreMode,
 }
 
 impl App {
     /// Create a new wizard with default selections.
-    pub fn new(project_name: String) -> Self {
+    pub fn new(project_name: String, gitignore_mode: GitignoreMode) -> Self {
         Self {
             step: Step::Languages,
             project_name,
+            gitignore_mode,
             languages: SelectList::new(vec![
                 SelectItem::new("Swift", "swiftly toolchain (linux)"),
                 SelectItem::new("Rust", "systems / CLI"),
@@ -111,7 +113,31 @@ impl App {
             ai_tools: self.ai_tools.selected_labels(),
             extra_tools: self.extra_tools.selected_labels(),
             gitignore: self.gitignore.selected_labels(),
+            gitignore_mode: self.gitignore_mode,
         }
+    }
+
+    /// Whether a step is shown in this session (Gitignore is hidden in Skip mode).
+    fn step_visible(&self, step: Step) -> bool {
+        !(step == Step::Gitignore && self.gitignore_mode == GitignoreMode::Skip)
+    }
+
+    /// Next visible step, if any.
+    pub fn next_step(&self) -> Option<Step> {
+        let mut step = self.step.next()?;
+        while !self.step_visible(step) {
+            step = step.next()?;
+        }
+        Some(step)
+    }
+
+    /// Previous visible step, if any.
+    pub fn prev_step(&self) -> Option<Step> {
+        let mut step = self.step.prev()?;
+        while !self.step_visible(step) {
+            step = step.prev()?;
+        }
+        Some(step)
     }
 }
 
@@ -131,7 +157,7 @@ mod tests {
 
     #[test]
     fn test_rust_autoselects_target() {
-        let mut app = App::new("test".into());
+        let mut app = App::new("test".into(), GitignoreMode::Create);
         select_language(&mut app, "Rust");
         app.apply_language_gitignore_defaults();
         assert!(gitignore_selected(&app, "target/"));
@@ -139,7 +165,7 @@ mod tests {
 
     #[test]
     fn test_python_autoselects_venv_and_pycache() {
-        let mut app = App::new("test".into());
+        let mut app = App::new("test".into(), GitignoreMode::Create);
         select_language(&mut app, "Python");
         app.apply_language_gitignore_defaults();
         assert!(gitignore_selected(&app, ".venv/ / venv/"));
@@ -148,7 +174,7 @@ mod tests {
 
     #[test]
     fn test_node_autoselects_node_modules_and_dist() {
-        let mut app = App::new("test".into());
+        let mut app = App::new("test".into(), GitignoreMode::Create);
         select_language(&mut app, "Node.js / Bun");
         app.apply_language_gitignore_defaults();
         assert!(gitignore_selected(&app, "node_modules/"));
@@ -157,7 +183,7 @@ mod tests {
 
     #[test]
     fn test_nim_autoselects_nimcache() {
-        let mut app = App::new("test".into());
+        let mut app = App::new("test".into(), GitignoreMode::Create);
         select_language(&mut app, "Nim");
         app.apply_language_gitignore_defaults();
         assert!(gitignore_selected(&app, "nimcache/"));
@@ -165,12 +191,30 @@ mod tests {
 
     #[test]
     fn test_no_languages_leaves_language_specific_items_unselected() {
-        let mut app = App::new("test".into());
+        let mut app = App::new("test".into(), GitignoreMode::Create);
         app.apply_language_gitignore_defaults();
         assert!(!gitignore_selected(&app, "target/"));
         assert!(!gitignore_selected(&app, ".venv/ / venv/"));
         assert!(!gitignore_selected(&app, "__pycache__/ / *.pyc"));
         assert!(!gitignore_selected(&app, "node_modules/"));
         assert!(!gitignore_selected(&app, "nimcache/"));
+    }
+
+    #[test]
+    fn skip_mode_hides_gitignore_step() {
+        let mut app = App::new("test".into(), GitignoreMode::Skip);
+        app.step = Step::ExtraTools;
+        assert_eq!(app.next_step(), Some(Step::Summary));
+        app.step = Step::Summary;
+        assert_eq!(app.prev_step(), Some(Step::ExtraTools));
+    }
+
+    #[test]
+    fn append_mode_keeps_gitignore_step() {
+        let mut app = App::new("test".into(), GitignoreMode::Append);
+        app.step = Step::ExtraTools;
+        assert_eq!(app.next_step(), Some(Step::Gitignore));
+        app.step = Step::Summary;
+        assert_eq!(app.prev_step(), Some(Step::Gitignore));
     }
 }

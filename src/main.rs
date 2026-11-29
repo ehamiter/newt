@@ -48,6 +48,29 @@ fn confirm_overwrite(subject: &str) -> bool {
     matches!(input.trim().to_lowercase().as_str(), "y" | "yes")
 }
 
+fn prompt_gitignore_mode() -> Option<app::GitignoreMode> {
+    use app::GitignoreMode;
+    loop {
+        print!(
+            ".gitignore already exists. [A]ppend missing entries / [o]verwrite / [s]kip / [q]uit: "
+        );
+        io::stdout().flush().ok();
+        let mut input = String::new();
+        if io::stdin().read_line(&mut input).unwrap_or(0) == 0 {
+            // EOF: treat as quit rather than looping forever.
+            println!();
+            return None;
+        }
+        match input.trim().to_lowercase().as_str() {
+            "" | "a" | "append" => return Some(GitignoreMode::Append),
+            "o" | "overwrite" => return Some(GitignoreMode::Overwrite),
+            "s" | "skip" => return Some(GitignoreMode::Skip),
+            "q" | "quit" => return None,
+            _ => println!("Please enter a, o, s, or q."),
+        }
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
 
@@ -76,22 +99,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let dc_path = project_path.join(".devcontainer");
-    if dc_path.exists() {
-        if !confirm_overwrite(".devcontainer/") {
-            println!("Aborted.");
-            return Ok(());
-        }
-        std::fs::remove_dir_all(&dc_path)?;
-    }
-
-    let gi_path = project_path.join(".gitignore");
-    if gi_path.exists() && !confirm_overwrite(".gitignore") {
+    let replace_devcontainer = dc_path.exists();
+    if replace_devcontainer && !confirm_overwrite(".devcontainer/") {
         println!("Aborted.");
         return Ok(());
     }
 
-    match app::run_wizard(&project_name)? {
+    let gi_path = project_path.join(".gitignore");
+    let gitignore_mode = if gi_path.exists() {
+        match prompt_gitignore_mode() {
+            Some(mode) => mode,
+            None => {
+                println!("Aborted.");
+                return Ok(());
+            }
+        }
+    } else {
+        app::GitignoreMode::Create
+    };
+
+    match app::run_wizard(&project_name, gitignore_mode)? {
         Some(answers) => {
+            // Only remove the old .devcontainer/ once we know we're replacing it,
+            // so cancelling the wizard leaves everything as it was.
+            if replace_devcontainer {
+                std::fs::remove_dir_all(&dc_path)?;
+            }
             generator::generate(&project_path, &answers)?;
             println!("Created: {}", project_path.display());
         }

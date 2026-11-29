@@ -130,6 +130,20 @@ impl fmt::Display for Step {
     }
 }
 
+/// How to treat `.gitignore` when generating.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GitignoreMode {
+    /// No existing file: write a fresh one.
+    #[default]
+    Create,
+    /// Replace the existing file.
+    Overwrite,
+    /// Add only entries missing from the existing file.
+    Append,
+    /// Leave `.gitignore` untouched.
+    Skip,
+}
+
 /// Final answers collected from the wizard.
 #[derive(Debug, Clone, Default)]
 pub struct Answers {
@@ -139,4 +153,5 @@ pub struct Answers {
     pub ai_tools: Vec<&'static str>,
     pub extra_tools: Vec<&'static str>,
     pub gitignore: Vec<&'static str>,
+    pub gitignore_mode: GitignoreMode,
 }

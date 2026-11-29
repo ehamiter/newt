@@ -446,6 +446,10 @@ impl GitignoreSet {
     }
 
     /// Expand to full gitignore entries.
+    ///
+    /// Patterns that have a checklist item follow that checkbox (the wizard
+    /// pre-ticks them for the selected languages). Languages whose patterns
+    /// have no checklist item (Go, Swift) still add them automatically.
     pub fn entries(&self, langs: &LanguageSet) -> Vec<String> {
         let mut entries = Vec::new();
 
@@ -469,18 +473,18 @@ impl GitignoreSet {
             entries.push("*.swp".into());
             entries.push("*~".into());
         }
-        if self.target || langs.rust {
+        if self.target {
             entries.push("target/".into());
         }
-        if self.node_modules || langs.node_bun {
+        if self.node_modules {
             entries.push("node_modules/".into());
             entries.push(".bun/".into());
         }
-        if self.venv || langs.python {
+        if self.venv {
             entries.push(".venv/".into());
             entries.push("venv/".into());
         }
-        if self.pycache || langs.python {
+        if self.pycache {
             entries.push("__pycache__/".into());
             entries.push("*.pyc".into());
             entries.push("*.pyo".into());
@@ -502,7 +506,7 @@ impl GitignoreSet {
             entries.push(".idea/".into());
             entries.push(".vscode/".into());
         }
-        if self.nimcache || langs.nim {
+        if self.nimcache {
             entries.push("nimcache/".into());
         }
 
@@ -554,5 +558,24 @@ mod tests {
         let entries = gi.entries(&langs);
         assert!(entries.contains(&".env".into()));
         assert!(entries.contains(&"*.log".into()));
+    }
+
+    #[test]
+    fn test_gitignore_respects_unticked_language_patterns() {
+        let gi = GitignoreSet::from_labels(&[".env"]);
+        let langs = LanguageSet::from_labels(&["Rust", "Python", "Node.js / Bun", "Nim"]);
+        let entries = gi.entries(&langs);
+        for unwanted in ["target/", "node_modules/", ".venv/", "__pycache__/", "nimcache/"] {
+            assert!(!entries.contains(&unwanted.to_string()), "{unwanted} added though unticked");
+        }
+    }
+
+    #[test]
+    fn test_gitignore_go_swift_patterns_still_automatic() {
+        let gi = GitignoreSet::default();
+        let langs = LanguageSet::from_labels(&["Go", "Swift"]);
+        let entries = gi.entries(&langs);
+        assert!(entries.contains(&"*.exe".to_string()));
+        assert!(entries.contains(&".build/".to_string()));
     }
 }

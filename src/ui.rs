@@ -8,7 +8,7 @@ use ratatui::{
     Frame,
 };
 
-use crate::app::{App, Step};
+use crate::app::{App, GitignoreMode, Step};
 
 /// Minimum terminal size required.
 pub const MIN_WIDTH: u16 = 60;
@@ -178,7 +178,26 @@ fn render_summary(f: &mut Frame, app: &App, area: Rect) {
     add_section(&mut lines, "Databases", &answers.databases);
     add_section(&mut lines, "AI Tools", &answers.ai_tools);
     add_section(&mut lines, "Extra Tools", &answers.extra_tools);
-    add_section(&mut lines, "Gitignore", &answers.gitignore);
+    match answers.gitignore_mode {
+        GitignoreMode::Skip => {
+            lines.push(Line::from(vec![Span::styled(
+                "  Gitignore:  ",
+                Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+            )]));
+            lines.push(Line::from(Span::styled(
+                "    (existing .gitignore left unchanged)",
+                Style::default().fg(Color::DarkGray),
+            )));
+            lines.push(Line::raw(""));
+        }
+        GitignoreMode::Append => {
+            add_section(&mut lines, "Gitignore (append missing)", &answers.gitignore)
+        }
+        GitignoreMode::Overwrite => {
+            add_section(&mut lines, "Gitignore (overwrite)", &answers.gitignore)
+        }
+        GitignoreMode::Create => add_section(&mut lines, "Gitignore", &answers.gitignore),
+    }
 
     let para = Paragraph::new(Text::from(lines))
         .block(Block::default().borders(Borders::ALL).title(" Summary "))

@@ -5,5 +5,5 @@ pub mod types;
 pub mod wizard;
 
 pub use state::App;
-pub use types::{Answers, Step};
+pub use types::{Answers, GitignoreMode, Step};
 pub use wizard::run_wizard;
