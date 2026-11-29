@@ -36,7 +36,7 @@ impl App {
                 SelectItem::new("MySQL / MariaDB", "mysql client"),
                 SelectItem::new("SQLite", "embedded SQL"),
                 SelectItem::new("Redis", "in-memory store"),
-                SelectItem::new("MongoDB", "document database"),
+                SelectItem::new("MongoDB", "mongosh + database tools"),
             ]),
             ai_tools: SelectList::new(vec![
                 SelectItem::new("Claude Code", "Anthropic claude CLI").on(),
@@ -47,7 +47,7 @@ impl App {
             extra_tools: SelectList::new(vec![
                 SelectItem::new("ripgrep", "fast grep").on(),
                 SelectItem::new("fd-find", "fast find").on(),
-                SelectItem::new("jq", "JSON processor").on(),
+                SelectItem::new("jq", "JSON processor (always installed: the firewall needs it)").on(),
 
                 SelectItem::new("bat", "syntax-highlighted cat").on(),
                 SelectItem::new("htop", "process viewer"),

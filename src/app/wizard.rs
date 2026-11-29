@@ -18,6 +18,19 @@ pub fn run_wizard(
     project_name: &str,
     gitignore_mode: GitignoreMode,
 ) -> Result<Option<Answers>, Box<dyn std::error::Error>> {
+    // Restore the terminal before the panic message prints, so a panic
+    // doesn't leave the user's shell in raw mode on the alternate screen.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = crossterm::execute!(
+            io::stdout(),
+            crossterm::event::DisableMouseCapture,
+            LeaveAlternateScreen
+        );
+        let _ = disable_raw_mode();
+        default_hook(info);
+    }));
+
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;

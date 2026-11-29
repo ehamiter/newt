@@ -55,8 +55,22 @@ pub fn devcontainer_json(config: &Config) -> String {
   "waitFor": "postStartCommand"
 }}
 "#,
-        config.project_name, features_str
+        json_escape(&config.project_name), features_str
     )
+}
+
+/// Escape a string for use inside a JSON string literal.
+fn json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Generate Dockerfile content.
@@ -86,12 +100,14 @@ pub fn dockerfile(config: &Config) -> String {
         .collect::<Vec<_>>()
         .join(" \\\n");
 
-    // fd symlink if needed
-    let fd_symlink = if config.extra_tools.needs_fd_symlink() {
-        " \\\n    && ln -s $(which fdfind) /usr/local/bin/fd"
-    } else {
-        ""
-    };
+    // Ubuntu renames these binaries; symlink the usual names.
+    let mut fd_symlink = String::new();
+    if config.extra_tools.needs_fd_symlink() {
+        fd_symlink.push_str(" \\\n    && ln -s $(which fdfind) /usr/local/bin/fd");
+    }
+    if config.extra_tools.needs_bat_symlink() {
+        fd_symlink.push_str(" \\\n    && ln -s $(which batcat) /usr/local/bin/bat");
+    }
 
     // Collect all user installs
     let mut all_user_installs: Vec<String> = Vec::new();
@@ -116,6 +132,8 @@ pub fn dockerfile(config: &Config) -> String {
         _ => "ubuntu-22.04",
     };
 
+    let db_install = config.databases.root_install().unwrap_or("");
+
     let nim_install = if config.languages.nim {
         r#"
 # Nim (arch-aware binary install, works on amd64 and arm64)
@@ -139,7 +157,7 @@ USER root
 RUN apt-get update && apt-get install -y --no-install-recommends \
 {} \
     && rm -rf /var/lib/apt/lists/*{}
-{}
+{}{}
 RUN git config --system --add safe.directory /workspace
 
 COPY install-ai-tools.sh /usr/local/bin/
@@ -156,7 +174,7 @@ RUN echo "source /usr/local/bin/devcontainer-bashrc.sh" >> /home/vscode/.bashrc
 USER vscode{}
 "#
         ,
-        ubuntu_img, apt_list, fd_symlink, nim_install, user_section
+        ubuntu_img, apt_list, fd_symlink, db_install, nim_install, user_section
     )
 }
 
@@ -175,6 +193,20 @@ pub fn install_ai_tools(config: &Config) -> String {
         })
         .collect();
 
+    // The evanflow plugin needs the claude CLI; without it, `set -e` would
+    // abort the script and fail postStartCommand.
+    let evanflow = if config.ai_tools.claude_code {
+        r#"echo "[evanflow] installing skills..."
+claude plugin marketplace add evanklem/evanflow 2>/dev/null || \
+  claude plugin marketplace update evanflow
+claude plugin install evanflow@evanflow 2>/dev/null || true
+echo "[evanflow] done"
+
+"#
+    } else {
+        ""
+    };
+
     let installs_str = if install_blocks.is_empty() {
         String::new()
     } else {
@@ -190,7 +222,7 @@ install_if_missing() {{
     local check_cmd=$2
     local install_cmd=$3
 
-    if command -v "$check_cmd" &>/dev/null; then
+    if eval "$check_cmd" &>/dev/null; then
         echo "[$name] already installed, skipping"
     else
         echo "[$name] installing..."
@@ -199,15 +231,9 @@ install_if_missing() {{
     fi
 }}
 
-{}echo "[evanflow] installing skills..."
-claude plugin marketplace add evanklem/evanflow 2>/dev/null || \
-  claude plugin marketplace update evanflow
-claude plugin install evanflow@evanflow 2>/dev/null || true
-echo "[evanflow] done"
-
-echo "AI tools ready"
+{}{}echo "AI tools ready"
 "#,
-        installs_str
+        installs_str, evanflow
     )
 }
 
@@ -345,7 +371,8 @@ pub fn bashrc(config: &Config) -> String {
     // Ruby init
     if config.languages.ruby {
         lines.push(String::new());
-        lines.push(r#"eval "$(rbenv init -)""#.into());
+        lines.push(r#"export PATH="$HOME/.rbenv/bin:$PATH""#.into());
+        lines.push(r#"eval "$(rbenv init - bash)""#.into());
     }
 
     // Swift via swiftly
