@@ -353,7 +353,9 @@ impl AiToolSet {
             ]);
         }
         if self.opencode {
-            domains.push("opencode.ai");
+            // The installer resolves the version via opencode.ai, then downloads
+            // the binary tarball from the npm registry.
+            domains.extend(["opencode.ai", "registry.npmjs.org"]);
         }
         if self.pi {
             domains.push("registry.npmjs.org");
@@ -600,6 +602,15 @@ mod tests {
         let domains = ai.domains();
         assert!(domains.contains(&"api.anthropic.com"));
         assert!(domains.contains(&"api.githubcopilot.com"));
+    }
+
+    #[test]
+    fn test_opencode_domains_include_npm_registry() {
+        // opencode's installer downloads its binary tarball from the npm registry.
+        let ai = AiToolSet::from_labels(&["OpenCode"]);
+        let domains = ai.domains();
+        assert!(domains.contains(&"opencode.ai"));
+        assert!(domains.contains(&"registry.npmjs.org"));
     }
 
     #[test]
